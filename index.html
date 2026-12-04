@@ -7621,6 +7621,9 @@
 // ▼ 合言葉。CueFes側にも同じものを入れます。空にすると誰でも読み書きできてしまうので必ず設定してください。
 const SHARED_KEY = 'ここを合言葉に変える';
 
+// ▼ スプレッドシートのID（URLの /d/ と /edit の間）。「拡張機能 → Apps Script」から作った場合は空のままでOK。
+const SHEET_ID = '';
+
 const DATA_SHEET = '_cuefes_data';
 const ARTIST_SHEET = '出演者一覧';
 const SUMMARY_SHEET = '概要';
@@ -7662,6 +7665,12 @@ function out_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
+function ss_() {
+  if (SHEET_ID) return SpreadsheetApp.openById(SHEET_ID);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error('スプレッドシートが見つかりません。SHEET_ID を設定してください。');
+  return ss;
+}
 function props_() { return PropertiesService.getScriptProperties(); }
 function meta_() {
   const pr = props_();
@@ -7670,7 +7679,7 @@ function meta_() {
     updatedAt: pr.getProperty('updatedAt') || '',
     updatedBy: pr.getProperty('updatedBy') || '',
     sheetEdited: artistSheetHash_() !== (pr.getProperty('artistHash') || ''),
-    sheetUrl: SpreadsheetApp.getActiveSpreadsheet().getUrl()
+    sheetUrl: ss_().getUrl()
   };
 }
 
@@ -7705,7 +7714,7 @@ function push_(p) {
 
 // ---------- データ（非表示シート） ----------
 function sheet_(name) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = ss_();
   return ss.getSheetByName(name) || ss.insertSheet(name);
 }
 function writeData_(state) {
@@ -7718,7 +7727,7 @@ function writeData_(state) {
   if (!sh.isSheetHidden()) sh.hideSheet();
 }
 function readData_() {
-  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(DATA_SHEET);
+  const sh = ss_().getSheetByName(DATA_SHEET);
   if (!sh || sh.getLastRow() < 1) return null;
   const vals = sh.getRange(1, 1, sh.getLastRow(), 1).getValues();
   try { return JSON.parse(vals.map(function (r) { return r[0]; }).join('')); } catch (e) { return null; }
@@ -7745,8 +7754,8 @@ function writeSummary_(state, by) {
   sh.getRange(2, 1, rows.length - 1, 1).setFontWeight('bold').setFontColor('#5E5C57');
   sh.setColumnWidth(1, 140); sh.setColumnWidth(2, 520);
   sh.getRange(8, 2).setWrap(true);
-  SpreadsheetApp.getActiveSpreadsheet().setActiveSheet(sh);
-  SpreadsheetApp.getActiveSpreadsheet().moveActiveSheet(1);
+  ss_().setActiveSheet(sh);
+  ss_().moveActiveSheet(1);
 }
 function uniqueNames_(artists) {
   const seen = {};
@@ -7796,7 +7805,7 @@ function writeArtistSheet_(state) {
   sh.getRange(2, 11, n, 1).setNumberFormat('@');
 }
 function readArtistRows_() {
-  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ARTIST_SHEET);
+  const sh = ss_().getSheetByName(ARTIST_SHEET);
   if (!sh || sh.getLastRow() < 2) return [];
   const vals = sh.getRange(1, 1, sh.getLastRow(), ARTIST_HEADERS.length).getDisplayValues();
   const head = vals[0];
@@ -7807,7 +7816,7 @@ function readArtistRows_() {
   });
 }
 function artistSheetHash_() {
-  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ARTIST_SHEET);
+  const sh = ss_().getSheetByName(ARTIST_SHEET);
   if (!sh || sh.getLastRow() < 1) return '';
   const vals = sh.getRange(1, 1, sh.getLastRow(), ARTIST_HEADERS.length).getDisplayValues();
   const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(vals), Utilities.Charset.UTF_8);
@@ -7824,7 +7833,7 @@ function fmt_(min) {
   return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m;
 }
 function writeTimetables_(state) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = ss_();
   const wanted = {};
   (state.days || []).forEach(function (day) {
     const live = buildGrid_(state, day, 'live');
@@ -7890,7 +7899,7 @@ function renderGrid_(name, g, day, kindLabel) {
   const all = sh.getRange(1, 1, values.length, cols);
   all.setNumberFormat('@').setValues(values).setBackgrounds(bgs)
     .setVerticalAlignment('middle').setHorizontalAlignment('center').setFontSize(10).setWrap(true);
-  sh.getRange(1, 1, 1, cols).merge().setFontSize(13).setFontWeight('bold').setHorizontalAlignment('left');
+  sh.getRange(1, 1, 1, cols).setWrap(false).setFontSize(13).setFontWeight('bold').setHorizontalAlignment('left'); // 結合しない（時間列の固定と両立させるため）
   sh.getRange(2, 1, 1, cols).setFontColor('#FFFFFF').setFontWeight('bold');
   sh.getRange(3, 1, slots, 1).setFontColor('#5E5C57').setVerticalAlignment('top');
   merges.forEach(function (m) {
